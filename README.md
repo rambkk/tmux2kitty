@@ -68,6 +68,9 @@ Install Kitty:
        chmod +x tmux2kitty
    ```
 
+3. (Optional) Adjust SSH server configuration:
+   OpenSSH defaults MaxSessions to 10. If you plan to open many tmux windows, consider increasing it to 50 or higher in sshd_config on your server.
+
 ---------
 
 ## Usage
