@@ -1282,9 +1282,12 @@ main()
     declare -A KNOWN_WINDOWS
 
     echo
-    echo "=========================================="
+    echo "==========================================="
     echo " Remote tmux GUI started (Native Scrolling)"
-    echo "=========================================="
+    echo "==========================================="
+    echo "Ctrl ←/→ switch tabs | Shift-Ctrl-d to exit"
+    echo "Ctrl ↑ focused scroll back mode"
+    echo "-------------------------------------------"
     echo "Remote : $DESTINATION_HOST"
     echo "Session: $SESSION"
     echo "Kitty  : $KITTY_PID"
