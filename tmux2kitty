@@ -238,14 +238,6 @@ safe_create_dir()
 
 
 
-# ============================================================
-# TRAP CLEANUP
-# ============================================================
-
-cleanup() {
-    [[ -n "${SESSION_DIR:-}" ]] && rm -rf -- "$SESSION_DIR"
-}
-trap cleanup EXIT
 
 
 # ============================================================
@@ -420,7 +412,8 @@ init_kitty()
     rm -f -- "$kitty_socket"
 
     echo "Starting Kitty terminal..."
-    TMUX2KITTY_SCROLLER_SCRIPT="$WORKDIR/launch_scroller.sh" kitty \
+        TMUX2KITTY_SCROLLER_SCRIPT="$WORKDIR/launch_scroller.sh" \
+        kitty \
         -o allow_remote_control=socket-only \
         -o remember_window_size=no \
         -o initial_window_width=100c \
@@ -428,13 +421,15 @@ init_kitty()
         -o scrollback_pager="less --chop-long-lines --RAW-CONTROL-CHARS +INPUT_LINE_NUMBER" \
         -o tab_title_template="{title}" \
         --watcher "${tab_watcher}" \
-        --listen-on "unix:${kitty_socket}" &
+        --listen-on "unix:${kitty_socket}" \
+        --detach
 
-    local kitty_pid=$!
-    ref_kitty_pid=$kitty_pid
+    #local kitty_pid=$!
+    #ref_kitty_pid=$kitty_pid
 
     for _ in {1..100}; do
         if [[ -S "$kitty_socket" ]]; then
+	    local kitty_pid=$(pgrep -f -- "kitty.*unix:${kitty_socket}" | head -n 1)
             ref_kitty_pid=$kitty_pid
             return 0
         fi
@@ -473,8 +468,6 @@ kitty_create_tab()
                         "$runner" "$remote" "$session" "$window_id" \
                         >/dev/null
 
-                    KNOWN_WINDOWS[$WINDOW_ID]=1
-
 }
 
 kitty_sync_tab_title()
@@ -505,12 +498,14 @@ kitty_sync_tab_title()
     ref="${session}___${clean_ref}"
     
     # 2. Find the actual Kitty Tab ID by searching for the reference in the cmdline
-    tab_id=$(kitty_cmd ls | jq -r --arg ref "$ref" '
-      .[] |
-      .tabs[].windows[] |
-      select(.cmdline[] == $ref) |
-      .id
-    ' | head -n 1)
+    tab_id=$({
+              kitty_cmd ls 2>/dev/null | jq -r --arg ref "$ref" '
+              .[] |
+              .tabs[].windows[] |
+              select(.cmdline[] == $ref) |
+              .id
+              ' | head -n 1
+             } 2>/dev/null )
 
     # 3. If a valid Tab ID was found, check and update its title
     if [ -n "$tab_id" ]; then
@@ -921,6 +916,7 @@ print_help() {
     printf '\e[0m'
 }
 
+#Get KITTY_SOCKET from environment variable KITTY_LISTEN_ON
 KITTY_SOCKET="$KITTY_LISTEN_ON"
 DESTINATION_HOST=""
 SESSION=""
@@ -1106,7 +1102,7 @@ ssh_remote_bash '
 
 	    tmux set-option -t "$tab_session" mouse off
 	    tmux set-option -t "$tab_session" status off
-	    tmux set-option -t "$tab_session" history-limit 10000
+	    tmux set-option -t "$tab_session" history-limit 2000
 	    tmux set-option -t "$tab_session" default-terminal "xterm-256color"
 	    tmux set-option -ga terminal-overrides ",xterm*:smcup@:rmcup@"
 	fi
@@ -1270,7 +1266,7 @@ main()
     create_runner "$RUNNER"
 
     # Create tab watcher script for updating active window to tmux
-    TAB_WATCHER="$WORKDIR/tYabwatcher.py"
+    TAB_WATCHER="$WORKDIR/tabwatcher.py"
     create_tab_watcher "$TAB_WATCHER"
 
     # Create scroller launcher and scroller
@@ -1292,7 +1288,6 @@ main()
     echo "Remote : $DESTINATION_HOST"
     echo "Session: $SESSION"
     echo "Kitty  : $KITTY_PID"
-    echo
 
     local active_winid
     active_winid=$(tmux_get_active_winid "$SESSION")
@@ -1304,9 +1299,24 @@ main()
     created_new_tab=0
 
     # Continuous monitoring loop
+
+(
+
+# ============================================================
+# TRAP CLEANUP
+# ============================================================
+
+cleanup() {
+    [[ -n "${SESSION_DIR:-}" ]] && rm -rf -- "$SESSION_DIR"
+}
+trap cleanup EXIT
+
+echo "Watcher: $BASHPID"
+
     while true; do
         if [ ! -S "$KITTY_SOCKET" ]; then
-            do_exit 0 "Kitty socket not found, exiting normally..." 
+            #do_exit 0 "Kitty socket not found, exiting normally..." 
+            exit
         fi
         # Create a new session for each window
         tmux_window_to_session "$SESSION"
@@ -1330,7 +1340,7 @@ main()
                 kitty_sync_tab_title "$WINDOW_ID" "$INDEX" "$NAME" "$SESSION"
 
                 if [[ -z "${KNOWN_WINDOWS[$WINDOW_ID]:-}" ]]; then
-                    echo "New window detected: $INDEX ($NAME - $WINDOW_ID). Creating dedicated tab..."
+                    #echo "New window detected: $INDEX ($NAME - $WINDOW_ID). Creating dedicated tab..."
 		    kitty_create_tab "$INDEX" "$NAME" "$RUNNER" "$DESTINATION_HOST" "$SESSION" "$WINDOW_ID"
                     KNOWN_WINDOWS[$WINDOW_ID]=1
                     created_new_tab=1
@@ -1360,6 +1370,8 @@ main()
 
         sleep "$POLL_INTERVAL"
     done
+) &
+
 }
 
 main "$@"
